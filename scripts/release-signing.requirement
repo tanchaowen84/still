@@ -1,0 +1,1 @@
+identifier "ai.still.context" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: 17798320257@163.com (73Y72LCDFS)" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */
