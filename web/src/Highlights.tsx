@@ -53,10 +53,12 @@ export function Highlights({entries,sources,pins,revision,area,openMemory,openRe
   const relationName=(edge:RelationEdge)=>edge.a==="self" ? byID.get(edge.b) : edge.b==="self" ? byID.get(edge.a) : [byID.get(edge.a),byID.get(edge.b)].join(" 与 ");
   const list=(rows:Entry[])=>rows.map(entry=><div className="highlight-row" key={entry.id}>
     <button className="read-highlight" onClick={()=>openMemory(entry.id)}>
-      <small>{labels[entry.kind]}{!area && entry.area && " · "+areaLabels[entry.area]}</small>
-      <strong>{readerTitle(entry)}</strong>
-      {entry.text.trim() !== entry.title.trim() && <span className="highlight-preview">{entry.userEdited ? entry.text : narrative(entry.text)}</span>}
-      <span className="highlight-origin">{entry.sources.length ? "查看原文 · "+entry.sources.length+" 段" : "手动添加"}<i aria-hidden="true"/></span>
+      <span className="highlight-copy">
+        <small>{labels[entry.kind]}{!area && entry.area && " · "+areaLabels[entry.area]}</small>
+        <strong>{readerTitle(entry)}</strong>
+        {entry.text.trim() !== entry.title.trim() && <span className="highlight-preview">{entry.userEdited ? entry.text : narrative(entry.text)}</span>}
+      </span>
+      <span className="highlight-origin">{entry.sources.length ? "原文 · "+entry.sources.length+" 段" : "手动添加"}<i aria-hidden="true"/></span>
     </button>
     <button className="mark-highlight" aria-label={(pins.includes(entry.id)?"取消重点：":"标为重点：")+entry.title}
       aria-pressed={pins.includes(entry.id)} title={pins.includes(entry.id)?"取消重点":"标为重点"} disabled={busy}

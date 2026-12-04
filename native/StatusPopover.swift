@@ -6,9 +6,9 @@ final class StatusPopover: ObservableObject {
     @Published var status = "已暂停"
     @Published var action = "继续"
     @Published var active = false
-    @Published fileprivate var pointerX: CGFloat = 145
+    @Published fileprivate var pointerX: CGFloat = 116
 
-    private let size = NSSize(width: 290, height: 97)
+    private let size = NSSize(width: 232, height: 73)
     private var panel: NSPanel?
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -66,45 +66,55 @@ private struct StatusPopoverView: View {
     var changeRecording: () -> Void
     var openContext: () -> Void
     @Environment(\.displayScale) private var scale
-    private let ink = Color(red: 0.13, green: 0.12, blue: 0.11)
-    private let paper = Color(red: 0.98, green: 0.97, blue: 0.95)
+    private let ink = Color(red: 0.15, green: 0.19, blue: 0.25)
+    private let quiet = Color(red: 0.33, green: 0.39, blue: 0.47)
+    private let accent = Color(red: 0.27, green: 0.39, blue: 0.54)
+    private let paper = Color(red: 0.98, green: 0.99, blue: 1)
+    private let actionFill = Color(red: 0.93, green: 0.95, blue: 0.98)
 
     var body: some View {
         let outline = StatusPopoverOutline(pointerX: state.pointerX)
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
                 Circle()
-                    .fill(state.active ? Color(red: 0.72, green: 0.36, blue: 0.17) : Color(red: 0.59, green: 0.56, blue: 0.52))
-                    .frame(width: 9, height: 9)
+                    .fill(state.active ? accent : quiet.opacity(0.63))
+                    .frame(width: 6, height: 6)
                     .accessibilityHidden(true)
-                Text(state.status).font(.system(size: 13, weight: .medium))
+                Text(state.status)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(quiet)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Button(action: changeRecording) {
-                    Text(state.action).font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 5).frame(height: 30)
+                    Text(state.action).font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 6)
+                        .frame(height: 24)
                 }.buttonStyle(StatusPopoverButton())
             }
-            .frame(height: 32)
-            Rectangle().fill(Color.black.opacity(0.14)).frame(height: 1 / scale)
-                .accessibilityHidden(true)
+            .padding(.leading, 3)
+            .frame(height: 24)
             Button(action: openContext) {
                 HStack {
-                    Text("打开上下文").font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .medium))
+                    Text("打开 Still").font(.system(size: 13, weight: .semibold))
+                    Spacer(minLength: 8)
+                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(accent)
                         .accessibilityHidden(true)
                 }
-                .frame(height: 39)
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(actionFill, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
             }.buttonStyle(StatusPopoverButton())
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 15)
+        .padding(.horizontal, 10)
         .padding(.top, 11)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             outline.fill(paper)
-                .overlay { outline.stroke(Color.black.opacity(0.24), lineWidth: 1 / scale) }
+                .overlay { outline.stroke(quiet.opacity(0.24), lineWidth: 1 / scale) }
         }
     }
 }
@@ -122,8 +132,8 @@ private struct StatusPopoverOutline: Shape {
 
     func path(in rect: CGRect) -> Path {
         let left = rect.minX + 0.5, right = rect.maxX - 0.5
-        let top = rect.minY + 8.5, bottom = rect.maxY - 0.5
-        let radius: CGFloat = 11
+        let top = rect.minY + 6.5, bottom = rect.maxY - 0.5
+        let radius: CGFloat = 10
         let pointer = min(max(pointerX, left + radius + 9), right - radius - 9)
         return Path { path in
             path.move(to: CGPoint(x: left + radius, y: top))
