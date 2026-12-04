@@ -75,6 +75,7 @@ enum Tests {
             try checkHistoryReplay(root: root, key: key)
             try checkSenderCorrection(root: root, key: key)
             try checkIDToken()
+            try checkUpdateRelease(root:root)
             var stream = ChatGPTResponseStream(requestID: nil)
             let delta = #"data: {"type":"response.output_text.delta","delta":"{\"entries\":[],\"summaries\":[]}"}"#
             let partial = try stream.consume(delta)
@@ -83,6 +84,36 @@ enum Tests {
             try require(completed?.entries.isEmpty == true && completed?.summaries.isEmpty == true, "accepts completed empty result")
             print("PASS OCR quality, encrypted persistence, organization, summary sources, history retention/search/paging, official account exclusions, signed ID token validation and streamed result completion")
         } catch { fail(error.localizedDescription) }
+    }
+
+    private static func checkUpdateRelease(root:URL) throws {
+        func release(_ tag:String, draft:Bool = false, prerelease:Bool = false, asset:String = StillUpdatePackage.assetName) -> StillUpdatePackage.Release {
+            .init(tag_name:tag, draft:draft, prerelease:prerelease, assets:[.init(name:asset)])
+        }
+        let next = try StillUpdatePackage.newerRelease(release("v0.3.10"), than:"0.3.9")
+        let same = try StillUpdatePackage.newerRelease(release("v0.3.10"), than:"0.3.10")
+        let old = try StillUpdatePackage.newerRelease(release("v0.3.1"), than:"0.3.9")
+        let draft = try StillUpdatePackage.newerRelease(release("v0.3.10", draft:true), than:"0.3.9")
+        let beta = try StillUpdatePackage.newerRelease(release("v0.3.10", prerelease:true), than:"0.3.9")
+        try require(next == "0.3.10" && same == nil && old == nil && draft == nil && beta == nil,
+                    "automatic update selects only a newer stable release")
+        for invalid in [release("v0.3.x"), release("v0.3.10",asset:"Other.dmg")] {
+            let result = Result { try StillUpdatePackage.newerRelease(invalid, than:"0.3.9") }
+            if case .success = result { throw StillError("selected an invalid update release") }
+        }
+        let unsigned = root.appendingPathComponent("unverified.dmg")
+        try Data("unsigned".utf8).write(to:unsigned)
+        let verification = Result { try StillUpdatePackage.verify(unsigned, identifier:StillUpdatePackage.imageID) }
+        if case .success = verification { throw StillError("accepted an unsigned update image") }
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath:"/bin/sleep")
+        child.arguments = ["30"]
+        let cancellation = UpdateCancellation()
+        try cancellation.start(child)
+        cancellation.cancel()
+        child.waitUntilExit()
+        try require(cancellation.isCancelled && child.terminationReason == .uncaughtSignal, "quitting stops the download subprocess")
+        print("PASS stable update selection, version order, architecture asset, unsigned image rejection and download cancellation")
     }
 
     private static func checkRoleTags(root:URL,key:SymmetricKey) throws {
@@ -926,11 +957,34 @@ enum Tests {
                     if (state.status.auth !== 'signedOut' || state.status.accounts.length !== 0) return "session not empty";
                     if (!document.body.innerText.includes('继续使用 ChatGPT')) return "missing direct ChatGPT sign-in";
                     if (document.body.innerText.includes('Codex') || document.querySelector('canvas')) return "unexpected dependency or seeded graph";
+                    const buttons = selector => [...document.querySelectorAll(selector)];
+                    const labels = selector => buttons(selector).map(button => button.textContent.trim()).join('|');
+                    const main = 'nav[aria-label="主导航"] button';
+                    const records = 'nav[aria-label="记录视图"] button';
+                    const memory = 'nav[aria-label="记忆视图"] button';
+                    const heading = () => document.querySelector('main h1')?.textContent;
+                    const click = async (selector, text) => {
+                        const button = buttons(selector).find(item => item.textContent.trim() === text);
+                        if (!button) return false;
+                        button.click();
+                        await new Promise(resolve => setTimeout(resolve, 0));
+                        return true;
+                    };
+                    if (labels(main) !== '记忆|记录') return "expected two primary destinations";
+                    if (!await click(main, '记录') || labels(records) !== '原文|摘要' || heading() !== '记录') return "records navigation";
+                    if (!await click(records, '摘要') || heading() !== '会话摘要') return "summary navigation";
+                    if (!await click(main, '记忆') || labels(memory) !== '重点|全部记忆|人物|图谱') return "memory navigation";
+                    if (!await click(memory, '人物') || heading() !== '人物') return "people navigation with an empty library";
+                    const settings = document.querySelector(".sidebar-foot .status-link");
+                    if (!settings) return "settings entry missing";
+                    settings.click();
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    if (!buttons("dialog[open] button").some(button => button.textContent.includes("检查更新"))) return "update settings missing";
                     return "ok";
                     """, arguments: [:], contentWorld: .page)
                 try require(result as? String == "ok", "packaged WebKit onboarding: \(String(describing: result))")
                 try FileManager.default.removeItem(at: root)
-                print("PASS packaged WebKit starts empty and displays direct ChatGPT sign-in")
+                print("PASS packaged WebKit starts empty, displays direct ChatGPT sign-in, and opens records, summaries and people")
                 exit(0)
             } catch {
                 try? FileManager.default.removeItem(at: root)

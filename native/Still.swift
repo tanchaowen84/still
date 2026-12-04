@@ -30,6 +30,7 @@ private struct Status: Encodable {
     let relationshipTotal: Int?
     let libraryRevision: Int
     let historyReplayPending: Bool
+    let update: StillUpdateState
 }
 
 private struct Snapshot: Encodable {
@@ -56,6 +57,17 @@ struct Still {
         let uiSmoke = CommandLine.arguments.contains("--ui-smoke")
         guard uiSmoke else { Tests.fail("Run the test bundle with a documented test flag.") }
         #else
+        if CommandLine.arguments.dropFirst().first == "--apply-still-update" {
+            let args = CommandLine.arguments
+            guard args.count == 5, let pid = pid_t(args[3]), ["restart", "quit"].contains(args[4]) else { exit(1) }
+            do {
+                try StillUpdatePackage.apply(candidate:URL(fileURLWithPath:args[2]), pid:pid, relaunch:args[4] == "restart")
+            } catch {
+                Logger(subsystem:"ai.still.context",category:"updates").error("Could not install the Still update: \(error.localizedDescription, privacy:.public)")
+                exit(1)
+            }
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--review-group-scope" {
             do {
                 let root = try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false)
@@ -161,6 +173,8 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
     private var launchRequestedSettings = false
     private var statusItem: NSStatusItem?
     private let popover = StatusPopover()
+    private let updater = StillUpdater()
+    private var waitingForUpdaterOnQuit = false
     private var window: NSWindow?
     private var web: WKWebView?
     private var html: URL? { Bundle.main.resourceURL?.appendingPathComponent("web/index.html").standardizedFileURL }
@@ -208,6 +222,8 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
         completeSignOut()
         setupStatusItem()
         openWindow()
+        updater.didChange = { [weak self] in self?.publish() }
+        updater.start()
         if CommandLine.arguments.contains("--organize-relationships") || CommandLine.arguments.contains("--rebuild-relationships") || CommandLine.arguments.contains("--organize-tags") {
             do { try organizeRelationships(full:CommandLine.arguments.contains("--rebuild-relationships"),rolesOnly:CommandLine.arguments.contains("--organize-tags")) } catch { modelError = error.localizedDescription }
         }
@@ -234,10 +250,18 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !uiSmoke else { return .terminateNow }
+        if waitingForUpdaterOnQuit { return .terminateLater }
+        waitingForUpdaterOnQuit = updater.deferQuitIfChecking { sender.reply(toApplicationShouldTerminate:true) }
+        return waitingForUpdaterOnQuit ? .terminateLater : .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
         loginTask?.cancel()
         organizationTask?.cancel()
+        if !uiSmoke { updater.finishOnQuit() }
     }
 
     private func refreshPermission() {
@@ -617,7 +641,8 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
                             error: modelError ?? captureError, storageError: storageError ?? library?.backupWarning,
                             manualTotal: manualTotal, manualDone: manualDone, peopleTotal: peopleTotal, peopleDone: peopleDone,
                             relationshipAreas:relationshipAreas, relationshipPending: relationshipAreas.values.reduce(0,+), relationshipProgress: relationshipDone, relationshipTotal: relationshipTotal, libraryRevision: library?.revision ?? 0,
-                            historyReplayPending: library?.historyReplayPendingIDs.isEmpty == false || library?.data.fullReplayActive == true)
+                            historyReplayPending: library?.historyReplayPendingIDs.isEmpty == false || library?.data.fullReplayActive == true,
+                            update:updater.state)
         let recordAreas = library.map { library in
             library.data.sources.reduce(into: [String:Int]()) { counts, source in
                 if !excluded.contains(source.id) { counts[library.area(for: source).rawValue, default: 0] += 1 }
@@ -641,6 +666,18 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
         do {
             switch action {
             case "state": break
+            case "checkUpdate":
+                updater.check(manual:true)
+            case "setAutomaticUpdates":
+                guard let enabled = payload["enabled"] as? Bool else { throw StillError("无法读取自动更新设置。") }
+                updater.setAutomatic(enabled)
+            case "installUpdate":
+                guard !organizing && loginTask == nil && logoutTask == nil else {
+                    throw StillError("请等当前整理或登录完成，再重启更新。")
+                }
+                guard updater.state.phase == "ready" else { throw StillError("尚未下载可安装的更新。") }
+                try updater.scheduleInstall(relaunch:true)
+                DispatchQueue.main.async { NSApp.terminate(nil) }
             case "ocrHold":
                 guard let library else { throw StillError("当前无法读取待核对原文。") }
                 let rows = library.data.ocrHold ?? []
@@ -808,6 +845,9 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
             let settings = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
             settings.target = self
             menu.addItem(settings)
+            let update = NSMenuItem(title:"检查更新…", action:#selector(checkForUpdate), keyEquivalent:"")
+            update.target = self
+            menu.addItem(update)
             let quit = NSMenuItem(title: "退出 Still", action: #selector(quit), keyEquivalent: "")
             quit.target = self
             menu.addItem(quit)
@@ -834,6 +874,11 @@ private final class StillApp: NSObject, NSApplicationDelegate, WKNavigationDeleg
         let recording = enabled && permission && auth == .ready
         do { try setEnabled(!recording) }
         catch { openSettings() }
+    }
+
+    @objc private func checkForUpdate() {
+        updater.check(manual:true)
+        openSettings()
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

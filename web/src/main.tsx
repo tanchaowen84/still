@@ -14,7 +14,7 @@ import "./style.css";
 
 type View = "home" | "memory" | "summary" | "history" | "graph" | "review";
 type MemoryKind = typeof kinds[number];
-const pages = ["home","memory","summary","history","graph"] as const;
+
 const titles: Record<View,string> = {home:"我的重点",memory:"长期记忆",summary:"会话摘要",history:"记录",graph:"图谱",review:"待确认"};
 const memoryDate = new Intl.DateTimeFormat("zh-CN",{month:"numeric",day:"numeric"});
 const freshDraft:Draft = {kind:"about",title:"",text:"",scope:""};
@@ -84,8 +84,8 @@ function App() {
   const memories = inArea.filter(e => e.kind !== "summary");
   const summaries = inArea.filter(e => e.kind === "summary");
   const contactsInArea = (state?.people ?? []).filter(person => !area || person.area === area);
-  const availableKinds = kinds.filter(kind => memories.some(e => e.kind === kind) || (kind === "people" && contactsInArea.length > 0));
-  const activeKind = memoryKind !== "all" && availableKinds.includes(memoryKind) ? memoryKind : "all";
+  const availableKinds = kinds.filter(kind => kind !== "people" && memories.some(entry => entry.kind === kind));
+  const activeKind = memoryKind !== "all" && (memoryKind === "people" || availableKinds.includes(memoryKind)) ? memoryKind : "all";
   const rows = (view === "summary" ? summaries : memories).filter(e =>
     (view !== "memory" || activeKind === "all" || e.kind === activeKind) && within(e,query)
   );
@@ -158,9 +158,23 @@ function App() {
     </footer>
   </>;
 
-  return <div className="window">
-    <aside className="sidebar">
-      <TextField aria-label={searchLabel} placeholder={searchLabel} prefix={<span aria-hidden="true">⌕</span>} value={query}
+  const recordView = view === "history" || view === "summary";
+  const personView = view === "memory" && activeKind === "people";
+  const openPeople = () => {changeView("memory");setMemoryKind("people");};
+  const activity = status.peopleTotal !== undefined ? <div className="organize-action">
+    <small role="status">人物整理 {status.peopleDone ?? 0}/{status.peopleTotal} 条</small>
+    <button className="quiet" onClick={() => void run("stopOrganization")}>停止本次</button>
+  </div> : recordView && status.auth === "ready" && (status.pending > 0 || status.manualTotal !== undefined) ? <div className="organize-action">
+    <small role="status">{status.manualTotal !== undefined ? `已整理 ${status.manualDone ?? 0}/${status.manualTotal} 条` :
+      status.progress === "organizing" ? "正在整理" : `待整理 ${status.pending} 条`}</small>
+    {status.manualTotal !== undefined ? <button className="quiet" onClick={() => void run("stopOrganization")}>停止本次</button> :
+      <Button variant="secondary" size="sm" disabled={busy || status.progress === "organizing"} onClick={() => void run("organizeNow")}>
+        {status.historyReplayPending ? "继续重跑" : "立即整理"}
+      </Button>}
+  </div> : null;
+  const filters = <>
+    <div className="search-strip">
+      <TextField aria-label={searchLabel} placeholder={searchLabel} prefix={<span className="search-icon" aria-hidden="true"/>} value={query}
         onChange={e => updateQuery(e.currentTarget.value)}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
@@ -171,45 +185,65 @@ function App() {
           } else if (e.key === "Enter" && view !== "history") pick(view === "memory" && activeKind === "people" ? (people[0]?.id ?? rows[0]?.id) : rows[0]?.id);
           if (e.key === "Escape") updateQuery("");
         }}/>
-      <nav aria-label="浏览上下文">
-        {pages.map(page => <button key={page} aria-current={view===page ? "page" : undefined} onClick={() => changeView(page)}>{titles[page]}</button>)}
+    </div>
+    {view !== "review" && <label className="area-picker">范围
+      <select aria-label="范围" value={area ?? ""} onChange={e => {
+        setArea((e.currentTarget.value || undefined) as Area | undefined);
+        pick();
+      }}>
+        <option value="">全部</option>
+        {areas.map(scope => <option key={scope} value={scope}>
+          {areaLabels[scope]}{view === "history" && ` · ${state.recordAreas[scope] ?? 0}`}
+        </option>)}
+      </select>
+    </label>}
+  </>;
+  const filterLine = <div className="workspace-toolbar">
+    {filters}
+    {!recordView && activity}
+  </div>;
+  return <div className="window">
+    <aside className="sidebar">
+      <div className="still-brand"><span className="still-mark" aria-hidden="true"><i/><i/><i/></span>Still</div>
+      <nav aria-label="主导航">
+        <button aria-current={!recordView ? "page" : undefined} onClick={() => changeView("home")}><i className="nav-memory" aria-hidden="true"/>记忆</button>
+        <button aria-current={recordView ? "page" : undefined} onClick={() => changeView("history")}><i className="nav-log" aria-hidden="true"/>记录</button>
       </nav>
       <div className="sidebar-foot">
-        {reviewCount > 0 && <button className="review-link" aria-current={view==="review" ? "page" : undefined} onClick={() => changeView("review")}><StatusDot on/><span>待确认</span><span className="counter">{reviewCount}</span></button>}
         <button className="status-link" aria-label={statusText + "，打开设置"} onClick={() => setSettings(true)}><StatusDot on={status.watching || status.progress==="organizing"}/><span>{statusText}</span><span className="settings-glyph" aria-hidden="true">⚙︎</span></button>
       </div>
     </aside>
     <main className="main">
+      <div className="section-tools">
+        <nav className="local-nav" aria-label={recordView ? "记录视图" : "记忆视图"}>
+          {recordView ? <>
+            <button aria-current={view==="history" ? "page" : undefined} onClick={() => changeView("history")}>原文</button>
+            <button aria-current={view==="summary" ? "page" : undefined} onClick={() => changeView("summary")}>摘要</button>
+          </> : <>
+            <button aria-current={view==="home" ? "page" : undefined} onClick={() => changeView("home")}>重点</button>
+            <button aria-current={view==="memory" && !personView ? "page" : undefined} onClick={() => changeView("memory")}>全部记忆</button>
+            <button aria-current={personView ? "page" : undefined} onClick={openPeople}>人物</button>
+            <button aria-current={view==="graph" ? "page" : undefined} onClick={() => changeView("graph")}>图谱</button>
+          </>}
+        </nav>
+        {!recordView && reviewCount > 0 && <button className="review-link" aria-current={view==="review" ? "page" : undefined}
+          onClick={() => changeView("review")}>待确认 <span className="counter">{reviewCount}</span></button>}
+      </div>
       <div className="alerts" aria-live="polite">
         {hasError && <div className="notice error" role="alert"><span>{hasError}</span>
         </div>}
         {message && <div className="notice" role="status">{message}</div>}
       </div>
-      {view !== "review" && <div className="workspace-toolbar">
-        <div className="memory-filters area-filters" role="group" aria-label="归属">
-          <button type="button" aria-pressed={!area} onClick={() => {setArea(undefined);pick();}}>全部</button>
-          {areas.map(scope => <button type="button" key={scope} aria-pressed={area===scope} onClick={() => {setArea(scope);pick();}}>
-            {areaLabels[scope]}{view === "history" && <small>{state.recordAreas[scope] ?? 0}</small>}
-          </button>)}
-        </div>
-        {status.peopleTotal !== undefined ? <div className="organize-action">
-          <small role="status">人物整理 {status.peopleDone ?? 0}/{status.peopleTotal} 条</small>
-          <button className="quiet" onClick={() => void run("stopOrganization")}>停止本次</button>
-        </div> : status.pending > 0 && status.auth === "ready" && <div className="organize-action">
-          <small role="status">{status.manualTotal !== undefined ? `已整理 ${status.manualDone ?? 0}/${status.manualTotal} 条` :
-            status.progress === "organizing" ? "正在整理" : `待整理 ${status.pending} 条`}</small>
-          {status.manualTotal !== undefined ? <button className="quiet" onClick={() => void run("stopOrganization")}>停止本次</button> :
-            <Button variant="secondary" size="sm" disabled={busy || status.progress === "organizing"} onClick={() => void run("organizeNow")}>{status.historyReplayPending ? "继续重跑" : "立即整理"}</Button>}
-        </div>}
-      </div>}
       {view === "history" ? <ChatHistory key={historyConversation ?? ""} initialConversation={historyConversation} query={query} area={area}
-        recordCount={status.recordCount} organizing={status.progress==="organizing"} connected={status.auth==="ready"} onSnapshot={setState}/>
+        filters={filters} activity={activity} recordCount={status.recordCount} organizing={status.progress==="organizing"} connected={status.auth==="ready"} onSnapshot={setState}/>
       : entry && !showSetup && (view === "summary" || view === "graph" || view === "home") ? <div className="detail scroll">
         <button className="quiet back" onClick={() => pick()}>← {view === "summary" ? "返回会话摘要" : view==="home"?"返回我的重点":"返回图谱"}</button>
         <header className="title-line"><h1>{entry.title}</h1></header>
+        {filterLine}
         {renderDetails(entry)}
       </div> : view==="review" && !showSetup ? <div className="scroll">
         <header className="title-line"><h1>待确认</h1></header>
+        {filterLine}
         {reviewCount === 0 && <EmptyState title="暂无待确认" bare/>}
         {(personPossibilities.length > 0 || state.reviews.some(review => !review.replaces)) && <section className="review-section">
           <h2>可能</h2>
@@ -222,19 +256,22 @@ function App() {
         {state.reviews.filter(review => review.replaces).map(review=><ReviewRow key={review.id} review={review} state={state} busy={busy} act={accept=>void run("review",{id:review.id,accept})}/>)}
       </div> : <>
         <header className="title-line"><h1>{view === "memory" && activeKind === "people" ? "人物" : titles[view]}</h1>
-          {view === "memory" && !showSetup && (activeKind === "people" && contactsInArea.length > 0 ?
-            <Button variant="secondary" disabled={busy || status.progress === "organizing"} onClick={() => void run("organizePeople",area ? {area} : {})}>整理人物</Button> :
-            <Button variant="secondary" onClick={() => setDraft({...freshDraft,kind:activeKind === "all" ? freshDraft.kind : activeKind,area})}>＋ 记一条</Button>)}
+          {personView && !showSetup && contactsInArea.length > 0 &&
+            <Button variant="secondary" disabled={busy || status.progress === "organizing"} onClick={() => void run("organizePeople",area ? {area} : {})}>整理人物</Button>}
+          {(view === "home" || (view === "memory" && !personView)) && !showSetup &&
+            <Button className="new-memory" variant="secondary" onClick={() => setDraft({...freshDraft,kind:activeKind === "all" ? freshDraft.kind : activeKind,area})}>＋ 记一条</Button>}
+          {recordView && activity}
         </header>
+        {filterLine}
         {view === "graph" && <div className="graph-switch" aria-label="图谱视图"><button aria-pressed={relationMode} onClick={()=>{setRelationMode(true);pick()}}>人物关系</button><button aria-pressed={!relationMode} onClick={()=>{setRelationMode(false);pick()}}>上下文</button></div>}
-        {view === "memory" && (availableKinds.length > 1 || contactsInArea.length > 0) && <div className="memory-filters" role="group" aria-label="长期记忆分类">
+        {view === "memory" && !personView && availableKinds.length > 1 && <div className="memory-filters" role="group" aria-label="长期记忆分类">
           {(["all",...availableKinds] as const).map(kind => <button type="button" key={kind} aria-pressed={activeKind === kind}
             onClick={() => {setMemoryKind(kind);pick();}}>{kind === "all" ? "全部" : labels[kind]}</button>)}
         </div>}
         {view === "graph" && relationMode ? <RelationMap area={area} query={query} status={status} organize={(full,rolesOnly)=>void run("organizeRelationships",{area,full,rolesOnly})} stop={()=>void run("stopOrganization")}/> : showSetup ? <div className="center"><Setup status={status} busy={busy} run={run}/></div>
           : view === "home" ? <Highlights key={area ?? "all"} entries={memories} sources={state.sources} pins={state.pinnedMemories}
               area={area} revision={status.libraryRevision} busy={busy} openMemory={pick}
-              openMemories={()=>changeView("memory")} openRelations={()=>{changeView("graph");setRelationMode(true)}}
+              openRelations={()=>{changeView("graph");setRelationMode(true)}}
               pin={(id,pinned)=>void run("pinMemory",{id,pinned})}/>
           : view === "memory" && activeKind === "people" && (people.length > 0 || rows.length > 0) ?
             <div className="scroll list-pane">
@@ -253,16 +290,26 @@ function App() {
               {needsAccess && <div className="capture-banner"><span>{!status.permission ? "需要屏幕录制权限" : "连接 ChatGPT 后可以继续整理"}</span><Button size="sm" variant="ghost" onClick={() => setSettings(true)}>设置</Button></div>}
               <Graph entries={graphRows} onSelect={id => {if (!openPerson(id)) pick(id)}}/>
             </div>
-          : <div className="center"><EmptyState title={query.trim() ? "没有匹配的内容" : view === "summary" ? "暂无会话摘要" : "暂未沉淀长期记忆"} bare
+          : <div className="center"><EmptyState title={query.trim() ? "没有匹配的内容" : view === "summary" ? "暂无会话摘要" : personView ? "暂无人物" : "暂未沉淀长期记忆"} bare
               text={query.trim() ? "试试另一个关键词。" : area ? `${areaLabels[area]}暂时没有对应内容。` : view === "summary" && status.processed > 0 && status.pending === 0 ?
                 "有实质进展的微信会话会在这里出现。" : emptyLibraryText(status)}
-              action={!query.trim() && view === "memory" && summaries.length > 0 ?
+              action={!query.trim() && view === "memory" && !personView && summaries.length > 0 ?
                 <Button variant="secondary" onClick={() => changeView("summary")}>查看会话摘要</Button> :
                 !status.enabled && !query.trim() ? <Button variant="secondary" onClick={() => setSettings(true)}>设置</Button> : undefined}/></div>}
       </>}
     </main>
     {settings && <Dialog title="Still 设置" close={() => setSettings(false)}>
       <Setup status={status} busy={busy} run={run} standalone/>
+      <div className="setup-row">
+        <div><strong>软件更新 · {status.update.version}</strong><small role="status">{status.update.message}</small>
+          <small><label><input type="checkbox" checked={status.update.automatic} disabled={busy}
+            onChange={e => void run("setAutomaticUpdates",{enabled:e.currentTarget.checked})}/> 自动检查并下载更新</label></small>
+        </div>
+        {status.update.phase === "ready" ?
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run("installUpdate")}>重启更新</Button> :
+          <Button size="sm" variant="secondary" disabled={busy || status.update.phase === "checking"}
+            onClick={() => void run("checkUpdate")}>检查更新</Button>}
+      </div>
       <GroupSettings revision={status.libraryRevision} busy={busy} update={(name,follow)=>void run("followGroup",{name,follow})} clean={(rooms,done)=>void run("cleanIgnoredGroups",{rooms},done)}/>
       {status.recordCount > 0 && <div className="setup-row">
         <div><strong>会话归属</strong><small>指定哪些会话归到个人、工作或副业。</small></div>
@@ -497,7 +544,9 @@ function Sources({ids,state,active,setActive,heading,compact=false}:{ids:string[
   }
   const quotes = available.map(source=><div className="source" key={source.id}>
     <button className="quiet source-link" aria-expanded={active===source.id} onClick={()=>setActive(active===source.id ? undefined : source.id)}>
-      {"微信 · " + source.conversation}<span aria-hidden="true">{active===source.id ? "⌄" : "›"}</span></button>
+      <span>{"微信 · " + source.conversation}</span>
+      <small>{source.sender || "发送方待确认"} · {formatSeen(source.seen)}</small>
+      <span aria-hidden="true">{active===source.id ? "⌄" : "›"}</span></button>
     {active===source.id && <blockquote><small>{source.sender || "发送方待确认"} · 识别于 {formatSeen(source.seen)}</small><div>{source.text}</div></blockquote>}
   </div>);
   return <section className="detail-section"><h2>{heading ?? "来源"}</h2>{quotes}</section>;

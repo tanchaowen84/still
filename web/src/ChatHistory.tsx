@@ -1,10 +1,16 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Button} from "./vendor/button-clean";
 import {EmptyState} from "./vendor/empty-state-clean";
 import {type Action,type Area,type HistoryPage,type Snapshot,type Source,areas,areaLabels,readHistory,request} from "./model";
 
 const dayLabel = new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"short",day:"numeric"});
 const timeLabel = new Intl.DateTimeFormat("zh-CN",{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+
+function displayDay(key:string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return key;
+  const date = new Date(key+"T12:00:00");
+  return Number.isNaN(date.getTime()) ? key : dayLabel.format(date);
+}
 
 function groupRecords(records:Source[]) {
   const groups:{day:string; conversation:string; records:Source[]}[] = [];
@@ -17,7 +23,7 @@ function groupRecords(records:Source[]) {
   return groups;
 }
 
-export function ChatHistory({query,area,initialConversation,recordCount,organizing,connected,onSnapshot}:{query:string;area?:Area;initialConversation?:string;recordCount:number;organizing:boolean;connected:boolean;onSnapshot:(state:Snapshot)=>void}) {
+export function ChatHistory({query,area,initialConversation,recordCount,organizing,connected,onSnapshot,filters,activity}:{filters:ReactNode;activity:ReactNode;query:string;area?:Area;initialConversation?:string;recordCount:number;organizing:boolean;connected:boolean;onSnapshot:(state:Snapshot)=>void}) {
   const [conversation,setConversation] = useState(initialConversation ?? "");
   const [conversations,setConversations] = useState<string[]>([]);
   const [page,setPage] = useState<HistoryPage>();
@@ -84,12 +90,13 @@ export function ChatHistory({query,area,initialConversation,recordCount,organizi
   };
 
   return <>
-    <header className="title-line"><h1>记录</h1></header>
-    {conversations.length > 0 && <div className="history-toolbar">
-      <select value={conversation} aria-label="筛选会话" onChange={event => setConversation(event.currentTarget.value)}>
+    <header className="title-line"><h1>记录</h1>{activity}</header>
+    <div className="history-toolbar">
+      {filters}
+      {conversations.length > 0 && <select value={conversation} aria-label="筛选会话" onChange={event => setConversation(event.currentTarget.value)}>
         <option value="">所有会话</option>
         {conversations.map(chat => <option key={chat} value={chat}>{chat}</option>)}
-      </select>
+      </select>}
       {conversation && page && <select value={page.conversationArea ?? ""} aria-label="会话归属" disabled={organizing || saving}
         onChange={event => void update("conversationArea",{conversation,area:event.currentTarget.value})}>
         <option value="">自动判断归属</option>
@@ -98,8 +105,8 @@ export function ChatHistory({query,area,initialConversation,recordCount,organizi
       {conversation && connected && !!page?.pendingInConversation && !organizing ?
         <Button variant="secondary" size="sm" disabled={saving} onClick={() => void update("organizeNow",{conversation})}>整理此会话</Button> :
         hasNewRecords ? <button type="button" className="quiet" onClick={() => setReload(value => value+1)}>显示新记录</button> :
-        <span>按采集时间倒序</span>}
-    </div>}
+        null}
+    </div>
     {error && <div className="notice error history-error" role="alert">
       <span>{error}</span><Button size="sm" variant="ghost" onClick={() => setReload(value => value+1)}>刷新</Button>
     </div>}
@@ -108,7 +115,7 @@ export function ChatHistory({query,area,initialConversation,recordCount,organizi
         text={query.trim() ? "可以搜索会话名、发送人或聊天文字。" : "打开微信会话后，Still 会在这里显示采集到的文字。"}/>
     </div> : page ? <div className="scroll list-pane">
       {groupRecords(page.records).map(group => <section className="history-group" key={group.records[0].id}>
-        <header><h2>{group.conversation}</h2><small>{group.day}</small></header>
+        <header><h2>{group.conversation}</h2><small>{displayDay(group.day)}</small></header>
         <ul>{group.records.map(record => <li className="history-record" key={record.id}>
           <small>{record.sender === "我" ? "我" : <button type="button" className="quiet history-sender" aria-expanded={editingSender === record.id}
             aria-label={`校正发送方，当前为${record.sender || "待确认"}`} onClick={() => setEditingSender(editingSender === record.id ? undefined : record.id)}>

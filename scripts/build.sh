@@ -83,6 +83,12 @@ mkdir -p "$candidate/Contents/MacOS" "$candidate/Contents/Resources/"{web,licens
 bash scripts/build-cipher.sh "$arch"
 cipher="$PWD/build/cipher-4.20.0-$arch"
 cp "$cipher/LICENSE.md" "$candidate/Contents/Resources/licenses/SQLCipher.md"
+{
+    printf '%s\n' 'enum StillSigningPolicy { static let requirement = #"""'
+    printf '%s\n' "$(cat "$requirement_file")"
+    printf '%s\n' '"""#' '}'
+} > "$stage/StillSigningPolicy.swift"
+sources+=("$stage/StillSigningPolicy.swift")
 swiftc -I native/CStillCipher -Xcc "-I$cipher" "$cipher/libStillCipher.a" -swift-version 5 -target "$arch-apple-macos14.0" -O -whole-module-optimization "${sources[@]}" -o "$candidate/Contents/MacOS/Still"
 cp scripts/Info.plist "$candidate/Contents/Info.plist"
 if [[ "$test_build" == 1 ]]; then

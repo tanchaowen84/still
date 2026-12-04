@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {areaLabels,labels,readNetwork,type Area,type Entry,type Network,type RelationEdge,type Source} from "./model";
+import {areaLabels,labels,narrative,readNetwork,type Area,type Entry,type Network,type RelationEdge,type Source} from "./model";
 import {tagSummary} from "./RelationTags";
 import {Evidence} from "./RelationMap";
 
@@ -33,9 +33,9 @@ export function recommendations(entries:Entry[],sources:Source[],pinned:Entry[])
   return result;
 }
 
-export function Highlights({entries,sources,pins,revision,area,openMemory,openMemories,openRelations,pin,busy}:{
+export function Highlights({entries,sources,pins,revision,area,openMemory,openRelations,pin,busy}:{
   entries:Entry[];sources:Source[];pins:string[];revision:number;area?:Area;openMemory:(id:string)=>void;
-  openMemories:()=>void;openRelations:()=>void;pin:(id:string,value:boolean)=>void;busy:boolean;
+  openRelations:()=>void;pin:(id:string,value:boolean)=>void;busy:boolean;
 }) {
   const [network,setNetwork]=useState<Network>(),[error,setError]=useState(""),[selected,setSelected]=useState("");
   const [allPins,setAllPins]=useState(false);
@@ -55,7 +55,8 @@ export function Highlights({entries,sources,pins,revision,area,openMemory,openMe
     <button className="read-highlight" onClick={()=>openMemory(entry.id)}>
       <small>{labels[entry.kind]}{!area && entry.area && " · "+areaLabels[entry.area]}</small>
       <strong>{readerTitle(entry)}</strong>
-      <span>{entry.sources.length ? entry.sources.length+" 段原文" : "手动添加"} ›</span>
+      {entry.text.trim() !== entry.title.trim() && <span className="highlight-preview">{entry.userEdited ? entry.text : narrative(entry.text)}</span>}
+      <span className="highlight-origin">{entry.sources.length ? "查看原文 · "+entry.sources.length+" 段" : "手动添加"}<i aria-hidden="true"/></span>
     </button>
     <button className="mark-highlight" aria-label={(pins.includes(entry.id)?"取消重点：":"标为重点：")+entry.title}
       aria-pressed={pins.includes(entry.id)} title={pins.includes(entry.id)?"取消重点":"标为重点"} disabled={busy}
@@ -68,18 +69,28 @@ export function Highlights({entries,sources,pins,revision,area,openMemory,openMe
           {pinned.length>3 && <button className="quiet" onClick={()=>setAllPins(!allPins)}>{allPins?"收起":"展开全部 "+pinned.length+" 条"}</button>}</section>}
         {(suggestions.length>0 || !pinned.length) && <section><h2>值得回看</h2>
           {suggestions.length ? list(suggestions) : <p className="muted highlight-empty">在长期记忆里点「标为重点」，就能在这里看到它。</p>}</section>}
-        <button className="overview-link" onClick={openMemories}>全部长期记忆 ›</button>
       </div>
-      <section className="highlight-relations"><h2>{direct.length?"与我的往来":"会话中的关系"}</h2>
+      <section className="highlight-relations">
+        <header className="relations-heading">
+          <h2>{direct.length?"与我的往来":"会话中的关系"}</h2>
+          <button className="overview-link" onClick={openRelations}>全部关系 <span aria-hidden="true">›</span></button>
+        </header>
         {error && <p role="alert">{error}</p>}
         {opened ? <Evidence edge={opened} area={area} close={()=>setSelected("")}/> : featured.map(edge=>{
           const fact=edge.facts[0];
+          const name=relationName(edge);
           return <button className="read-relation" key={edge.id} onClick={()=>setSelected(edge.id)}>
-            <strong>{relationName(edge)}</strong>{edge.tags.length>0 && <small>{edge.tags.slice(0,2).map(tagSummary).join(" · ")}</small>}<span>{fact?.detail ?? edge.tags[0]?.reason}</span><small>查看往来与原文 ›</small>
+            <span className="person-mark" aria-hidden="true">{name?.trim().slice(0,1)}</span>
+            <span className="relation-copy">
+              <span className="relation-title"><strong>{name}</strong>
+                {edge.tags.length>0 && <small>{edge.tags.slice(0,2).map(tagSummary).join(" · ")}</small>}
+              </span>
+              <span className="relation-description">{fact?.detail ?? edge.tags[0]?.reason}</span>
+            </span>
+            <span className="relation-origin">查看原文 <span aria-hidden="true">›</span></span>
           </button>;
         })}
         {!opened && !featured.length && !error && <p className="muted highlight-empty">{network?"这个范围还没有带原文的关系。":"正在读取关系…"}</p>}
-        <button className="overview-link" onClick={openRelations}>全部人物关系 ›</button>
       </section>
     </div>
   </div>;

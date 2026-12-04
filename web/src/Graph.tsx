@@ -43,10 +43,10 @@ export function Graph({entries,onSelect}:GraphProps) {
       .backgroundColor(paper)
       .nodeLabel(() => "")
       .linkColor(link => {
-        if (!hover.current) return "#d6d2ca";
+        if (!hover.current) return "#cdd8e5";
         const left = typeof link.source === "object" ? link.source.id : link.source;
         const right = typeof link.target === "object" ? link.target.id : link.target;
-        return left === hover.current || right === hover.current ? "#81776a" : "#ebe8e2";
+        return left === hover.current || right === hover.current ? "#758ba8" : "#edf1f7";
       })
       .linkWidth(1)
       .nodeCanvasObject((node,context,scale) => {
@@ -55,7 +55,7 @@ export function Graph({entries,onSelect}:GraphProps) {
         const dotRadius = radius(node,scale) / scale;
         context.beginPath();
         context.arc(node.x!, node.y!, dotRadius, 0, Math.PI * 2);
-        context.fillStyle = active ? "#322e27" : node.featured ? "#946b25" : hover.current && !adjacent ? "#d3cec5" : node.weight > 1 ? "#756c61" : "#a8a196";
+        context.fillStyle = active ? "#273c57" : node.featured ? "#496d99" : hover.current && !adjacent ? "#d1dae6" : node.weight > 1 ? "#687e9a" : "#99a8bc";
         context.fill();
       })
       .onRenderFramePost((context,scale)=>{
@@ -86,7 +86,7 @@ export function Graph({entries,onSelect}:GraphProps) {
           context.lineWidth=4;
           context.strokeStyle=paper;
           context.strokeText(text,x,y);
-          context.fillStyle=hover.current && !related.current.has(id) ? "#81796f" : "#37322c";
+          context.fillStyle=hover.current && !related.current.has(id) ? "#6d7d91" : "#2e3d51";
           context.fillText(text,x,y);
         }
         context.restore();
